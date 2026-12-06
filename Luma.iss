@@ -1,11 +1,11 @@
-﻿#ifndef PayloadDir
+#ifndef PayloadDir
   #define PayloadDir "publish\win-x64"
 #endif
 
 [Setup]
 AppId={{AAE95B58-EF39-4B5D-9507-5B0A6BE572DD}
 AppName=Luma
-AppVersion=0.1.2
+AppVersion=0.1.3
 DefaultDirName={localappdata}\Programs\Luma
 DefaultGroupName=Luma
 DisableDirPage=no
