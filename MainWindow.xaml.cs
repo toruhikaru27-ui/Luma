@@ -102,6 +102,7 @@ public partial class MainWindow : Window
         Show();
         UpdateLayout();
         Place();
+        Raise();
         Activate();
     }
 
@@ -129,9 +130,10 @@ public partial class MainWindow : Window
 
     internal void Raise()
     {
-        if (IsVisible)
-            Native.SetWindowPos(handle, Native.Topmost, 0, 0, 0, 0,
-                Native.NoSize | Native.NoMove | Native.NoActivate);
+        if (IsVisible && handle != 0 &&
+            !Native.SetWindowPos(handle, Native.Topmost, 0, 0, 0, 0,
+                Native.NoSize | Native.NoMove | Native.NoActivate | Native.NoOwnerZOrder))
+            Diagnostics.LastError("SetWindowPos (Luma panel)");
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -205,7 +207,9 @@ public partial class MainWindow : Window
 
         x = Math.Clamp(x, area.Left + gap, Math.Max(area.Left + gap, area.Right - window.Width - gap));
         y = Math.Clamp(y, area.Top + gap, Math.Max(area.Top + gap, area.Bottom - window.Height - gap));
-        Native.SetWindowPos(handle, Native.Topmost, x, y, 0, 0, Native.NoSize | Native.NoActivate);
+        if (!Native.SetWindowPos(handle, 0, x, y, 0, 0,
+                Native.NoSize | Native.NoActivate | Native.NoZOrder | Native.NoOwnerZOrder))
+            Diagnostics.LastError("SetWindowPos (Luma panel position)");
     }
 
     private static int SetDwmAttribute(nint window, uint attribute, int value) =>

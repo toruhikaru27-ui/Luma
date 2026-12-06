@@ -151,7 +151,7 @@ internal static partial class Native
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern bool EnumDisplayMonitors(nint hdc, nint clip, MonitorCallback callback, nint data);
 
-    [DllImport("user32.dll", ExactSpelling = true)]
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -166,13 +166,13 @@ internal static partial class Native
     [DllImport("user32.dll")]
     internal static extern uint GetDpiForWindow(nint window);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     internal static extern bool GetWindowRect(nint window, out Rect bounds);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     internal static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 
     internal static readonly nint Topmost = -1;
     internal const uint NoSize = 0x0001, NoMove = 0x0002, NoZOrder = 0x0004,
-        NoActivate = 0x0010, ShowWindow = 0x0040;
+        NoActivate = 0x0010, ShowWindow = 0x0040, NoOwnerZOrder = 0x0200;
 }

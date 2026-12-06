@@ -14,12 +14,18 @@ public partial class App : Application
 {
     private readonly Dictionary<string, MonitorRow> rows = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer displayChanges = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private readonly DispatcherTimer overlayChanges = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly DispatcherTimer overlayWatchdog = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DesktopDimming desktopDimming = new();
     private Mutex? mutex;
     private Settings? settings;
     private MainWindow? panel;
     private Forms.NotifyIcon? tray;
     private Forms.ContextMenuStrip? menu;
     private Icon? trayIcon;
+    private OverlayEvents? overlayEvents;
+    private bool sessionLocked;
+    private bool displaySuspended;
     private bool ownsMutex;
     private bool listening;
     private volatile bool exiting;
@@ -44,12 +50,23 @@ public partial class App : Application
         displayChanges.Tick += (_, _) =>
         {
             displayChanges.Stop();
-            RefreshDisplays();
+            if (!sessionLocked && !displaySuspended)
+                RefreshDisplays();
         };
+        overlayChanges.Tick += (_, _) =>
+        {
+            overlayChanges.Stop();
+            RepairOverlays();
+        };
+        overlayWatchdog.Tick += (_, _) => RepairOverlays();
+        overlayEvents = new OverlayEvents(QueueOverlayRepair);
+        window.DpiChanged += (_, _) => QueueOverlayRepair();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
         listening = true;
         RefreshDisplays();
+        overlayWatchdog.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -59,11 +76,16 @@ public partial class App : Application
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
         }
 
         displayChanges.Stop();
+        overlayChanges.Stop();
+        overlayWatchdog.Stop();
+        overlayEvents?.Dispose();
         foreach (var row in rows.Values)
             row.Detach();
+        desktopDimming.Dispose();
         DimmingOverlay.Unregister();
         tray?.Dispose();
         menu?.Dispose();
@@ -137,7 +159,11 @@ public partial class App : Application
 
         List<Display> displays;
         try { displays = Displays.Enumerate(); }
-        catch (Win32Exception) { return; }
+        catch (Win32Exception error)
+        {
+            Diagnostics.Win32("EnumDisplayMonitors", error.NativeErrorCode);
+            return;
+        }
 
         var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var visible = new List<MonitorRow>(displays.Count);
@@ -146,7 +172,7 @@ public partial class App : Application
             if (!active.Add(display.Id))
                 continue;
             if (!rows.TryGetValue(display.Id, out var row))
-                rows[display.Id] = row = new MonitorRow(preferences, display.Id, window.Raise);
+                rows[display.Id] = row = new MonitorRow(preferences, display.Id, RestoreLumaZOrder, () => RepairOverlays());
             row.Attach(display);
             visible.Add(row);
         }
@@ -159,14 +185,83 @@ public partial class App : Application
 
         window.SetDisplays(visible);
         window.RefreshPosition();
+        RepairOverlays(reapplyAlpha: true);
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs args) => ScheduleRefresh();
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs args)
     {
-        if (args.Mode == PowerModes.Resume)
+        if (args.Mode is not (PowerModes.Suspend or PowerModes.Resume) || exiting)
+            return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (exiting)
+                return;
+            displaySuspended = args.Mode == PowerModes.Suspend;
+            UpdateRecoveryState();
+        });
+    }
+
+    private void OnSessionSwitch(object sender, SessionSwitchEventArgs args)
+    {
+        if (args.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) || exiting)
+            return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (exiting)
+                return;
+            sessionLocked = args.Reason == SessionSwitchReason.SessionLock;
+            UpdateRecoveryState();
+        });
+    }
+
+    private void UpdateRecoveryState()
+    {
+        if (sessionLocked || displaySuspended)
+        {
+            overlayChanges.Stop();
+            overlayWatchdog.Stop();
+            return;
+        }
+        overlayWatchdog.Start();
+        ScheduleRefresh();
+    }
+
+    private void QueueOverlayRepair()
+    {
+        if (!exiting && !sessionLocked && !displaySuspended && !overlayChanges.IsEnabled)
+            overlayChanges.Start();
+    }
+
+    private void RepairOverlays(bool reapplyAlpha = false)
+    {
+        if (exiting || sessionLocked || displaySuspended)
+            return;
+        int minimum = 95;
+        int count = 0;
+        foreach (var row in rows.Values)
+        {
+            if (!row.Attached)
+                continue;
+            count++;
+            minimum = Math.Min(minimum, Math.Clamp(row.DimmingPercent, 0, 95));
+        }
+        int common = desktopDimming.Apply(count == 0 ? 0 : minimum, reapplyAlpha);
+        bool displaysCurrent = true;
+        foreach (var row in rows.Values)
+            displaysCurrent &= row.RepairOverlay(common, reapplyAlpha);
+        if (!displaysCurrent && !reapplyAlpha && !displayChanges.IsEnabled)
             ScheduleRefresh();
+    }
+
+    private void RestoreLumaZOrder()
+    {
+        panel?.Raise();
+        if (menu is { Visible: true, IsHandleCreated: true } openMenu &&
+            !Native.SetWindowPos(openMenu.Handle, Native.Topmost, 0, 0, 0, 0,
+                Native.NoSize | Native.NoMove | Native.NoActivate | Native.NoOwnerZOrder))
+            Diagnostics.LastError("SetWindowPos (Luma menu)");
     }
 
     private void ScheduleRefresh()

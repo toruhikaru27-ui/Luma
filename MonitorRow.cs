@@ -11,6 +11,9 @@ internal sealed class MonitorRow : INotifyPropertyChanged
     private readonly Settings settings;
     private readonly MonitorSettings saved;
     private readonly Action raisePanel;
+    private readonly Action updateDimming;
+    public bool Attached => display.HasValue;
+    private readonly OutputDimming outputDimming = new();
     private readonly DimmingOverlay overlay = new();
     private readonly DispatcherTimer throttle = new() { Interval = TimeSpan.FromMilliseconds(110) };
     private Display? display;
@@ -22,10 +25,11 @@ internal sealed class MonitorRow : INotifyPropertyChanged
     private int hardwarePercent;
     private string? hardwareName;
 
-    public MonitorRow(Settings settings, string id, Action raisePanel)
+    public MonitorRow(Settings settings, string id, Action raisePanel, Action updateDimming)
     {
         this.settings = settings;
         this.raisePanel = raisePanel;
+        this.updateDimming = updateDimming;
         saved = settings.ForMonitor(id);
         throttle.Tick += (_, _) =>
         {
@@ -60,12 +64,13 @@ internal sealed class MonitorRow : INotifyPropertyChanged
         get => saved.Dimming;
         set
         {
+            value = Math.Clamp(value, 0, 95);
             if (saved.Dimming == value)
                 return;
 
             saved.Dimming = value;
-            UpdateOverlay();
             settings.Changed();
+            updateDimming();
             Notify();
         }
     }
@@ -80,12 +85,13 @@ internal sealed class MonitorRow : INotifyPropertyChanged
         throttle.Stop();
         probing = true;
         Notify(nameof(Name));
-        UpdateOverlay();
+
         StartWork();
     }
 
     public void Detach()
     {
+        outputDimming.Reset();
         display = null;
         revision++;
         probing = false;
@@ -94,11 +100,35 @@ internal sealed class MonitorRow : INotifyPropertyChanged
         overlay.Dispose();
     }
 
-    private void UpdateOverlay()
+    public bool RepairOverlay(int common, bool reapplyAlpha)
     {
-        if (display is Display target && overlay.Apply(target.Bounds, saved.Dimming))
+        if (display is not Display target)
+            return true;
+        int remaining = Math.Clamp((int)Math.Round(100.0 * (saved.Dimming - common) / (100 - common)), 0, 95);
+        if (remaining == 0)
+        {
+            outputDimming.Reset();
+            overlay.Dispose();
+            return true;
+        }
+        if (!Native.TryGetMonitor(target.Handle, out var monitor))
+        {
+            Diagnostics.LastError("GetMonitorInfoW (dimming)");
+            outputDimming.Reset();
+            overlay.Dispose();
+            return false;
+        }
+        if (outputDimming.Apply(monitor.Device, remaining, reapplyAlpha))
+        {
+            overlay.Dispose();
+            return true;
+        }
+        if (overlay.Apply(monitor.Bounds, remaining, reapplyAlpha))
             raisePanel();
+        return true;
     }
+
+
 
     private async void StartWork()
     {
