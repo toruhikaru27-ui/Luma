@@ -39,7 +39,7 @@ internal static class Displays
         if (string.IsNullOrWhiteSpace(name) || name.StartsWith("Generic ", StringComparison.OrdinalIgnoreCase))
         {
             string displayNumber = info.Device.Replace(@"\\.\DISPLAY", "");
-            name = $"Монитор {displayNumber}";
+            name = $"Monitor {displayNumber}";
         }
 
         return new Display(monitor, id, pnp, name, info.Bounds);

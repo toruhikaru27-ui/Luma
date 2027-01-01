@@ -21,7 +21,6 @@ public partial class App : Application
     private Settings? settings;
     private MainWindow? panel;
     private Forms.NotifyIcon? tray;
-    private Forms.ContextMenuStrip? menu;
     private Icon? trayIcon;
     private OverlayEvents? overlayEvents;
     private bool sessionLocked;
@@ -41,7 +40,7 @@ public partial class App : Application
         }
 
         var preferences = new Settings();
-        var window = Luma.MainWindow.Create();
+        var window = Luma.MainWindow.Create(preferences);
         settings = preferences;
         panel = window;
         MainWindow = window;
@@ -88,7 +87,6 @@ public partial class App : Application
         desktopDimming.Dispose();
         DimmingOverlay.Unregister();
         tray?.Dispose();
-        menu?.Dispose();
         trayIcon?.Dispose();
         settings?.Save();
         if (ownsMutex)
@@ -100,42 +98,33 @@ public partial class App : Application
     private void CreateTray(MainWindow window, Settings preferences)
     {
         trayIcon = new Icon(typeof(App), "tray.ico");
-        var context = new Forms.ContextMenuStrip();
-        var startWithWindows = new Forms.ToolStripMenuItem("Запускать вместе с Windows")
+        window.SetAutoStart(preferences.Data.AutoStart);
+        window.StartupButton.Click += (_, _) =>
         {
-            Checked = preferences.Data.AutoStart
+            if (preferences.SetAutoStart(!preferences.Data.AutoStart))
+                window.SetAutoStart(preferences.Data.AutoStart);
+            window.HidePanel();
         };
-        startWithWindows.Click += (_, _) =>
+        window.ResetButton.Click += (_, _) =>
         {
-            if (preferences.SetAutoStart(!startWithWindows.Checked))
-                startWithWindows.Checked = preferences.Data.AutoStart;
+            ResetDimming(preferences);
+            window.HidePanel();
         };
-
-        context.Items.Add("Открыть", null, (_, _) =>
-            Dispatcher.InvokeAsync(window.Open, DispatcherPriority.Background));
-        context.Items.Add(startWithWindows);
-        context.Items.Add("Сбросить программное затемнение", null, (_, _) => ResetDimming(preferences));
-        context.Items.Add("Выйти", null, (_, _) =>
+        window.ExitButton.Click += (_, _) =>
         {
             window.CloseForExit();
             Shutdown();
-        });
-        menu = context;
+        };
         tray = new Forms.NotifyIcon
         {
             Text = "Luma",
             Icon = trayIcon,
-            ContextMenuStrip = context,
             Visible = true
         };
-        tray.MouseDown += (_, args) =>
+        tray.MouseUp += (_, args) =>
         {
-            if (args.Button != Forms.MouseButtons.Left)
-                return;
-            if (window.IsVisible)
-                window.HidePanel();
-            else
-                window.Open();
+            if (args.Button is Forms.MouseButtons.Left or Forms.MouseButtons.Right)
+                window.Toggle(Taskbar.ClickMonitor(), args.Button == Forms.MouseButtons.Right);
         };
     }
 
@@ -258,10 +247,6 @@ public partial class App : Application
     private void RestoreLumaZOrder()
     {
         panel?.Raise();
-        if (menu is { Visible: true, IsHandleCreated: true } openMenu &&
-            !Native.SetWindowPos(openMenu.Handle, Native.Topmost, 0, 0, 0, 0,
-                Native.NoSize | Native.NoMove | Native.NoActivate | Native.NoOwnerZOrder))
-            Diagnostics.LastError("SetWindowPos (Luma menu)");
     }
 
     private void ScheduleRefresh()

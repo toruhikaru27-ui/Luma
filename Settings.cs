@@ -22,6 +22,8 @@ internal sealed class SettingsData
 
     public Dictionary<string, MonitorSettings> Monitors { get; set; } = new();
     public bool AutoStart { get; set; }
+    public int Transparency { get; set; } = 77;
+    public int Blur { get; set; } = 50;
 }
 
 internal sealed class Settings
@@ -113,6 +115,8 @@ internal sealed class Settings
         {
             using var stream = File.OpenRead(FilePath);
             var data = JsonSerializer.Deserialize<SettingsData>(stream) ?? new SettingsData();
+            data.Transparency = Math.Clamp(data.Transparency, 0, 100);
+            data.Blur = Math.Clamp(data.Blur, 0, 100);
             var monitors = new Dictionary<string, MonitorSettings>(StringComparer.OrdinalIgnoreCase);
             if (data.Monitors is not null)
             {

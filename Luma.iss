@@ -5,7 +5,7 @@
 [Setup]
 AppId={{AAE95B58-EF39-4B5D-9507-5B0A6BE572DD}
 AppName=Luma
-AppVersion=0.1.3
+AppVersion=0.1.16
 DefaultDirName={localappdata}\Programs\Luma
 DefaultGroupName=Luma
 DisableDirPage=no
@@ -24,7 +24,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -43,7 +43,7 @@ begin
     'InstallLocation', PreviousDir) then
     if FileExists(AddBackslash(PreviousDir) + 'Luma.exe') and
       (CompareText(RemoveBackslashUnlessRoot(PreviousDir), RemoveBackslashUnlessRoot(WizardDirValue)) <> 0) then
-      Result := 'Чтобы установить Luma в другую папку, сначала удалите предыдущую версию через параметры Windows. Настройки яркости сохранятся.';
+      Result := 'To install Luma in a different folder, uninstall the previous version in Windows Settings first. Your brightness settings will be kept.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

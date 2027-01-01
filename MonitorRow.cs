@@ -39,7 +39,7 @@ internal sealed class MonitorRow : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-    public string Name => hardwareName ?? display?.Name ?? "Монитор";
+    public string Name => hardwareName ?? display?.Name ?? "Monitor";
     public bool HasHardware => hardware is not null;
 
     public int HardwarePercent
@@ -176,7 +176,7 @@ internal sealed class MonitorRow : INotifyPropertyChanged
             }
 
             SetHardware(reading);
-            if (probe && target.Name.StartsWith("Монитор ", StringComparison.Ordinal) &&
+            if (probe && target.Name.StartsWith("Monitor ", StringComparison.Ordinal) &&
                 !string.IsNullOrWhiteSpace(reading.Name))
             {
                 hardwareName = reading.Name;
